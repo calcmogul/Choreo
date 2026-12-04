@@ -2,11 +2,14 @@
 
 #pragma once
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <cmath>
+
+#include <Eigen/Core>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/symbol_exports.hpp"
 
 namespace trajopt {
@@ -29,22 +32,23 @@ class TRAJOPT_DLLEXPORT LinearVelocityDirectionConstraint {
   /// @param angular_acceleration The robot's angular acceleration.
   void apply(
       [[maybe_unused]] slp::Problem<double>& problem,
-      [[maybe_unused]] const Pose2v<double>& pose,
-      const Translation2v<double>& linear_velocity,
-      [[maybe_unused]] const slp::Variable<double>& angular_velocity,
-      [[maybe_unused]] const Translation2v<double>& linear_acceleration,
-      [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
+      [[maybe_unused]] const slp::Pose2<double>& pose,
+      const slp::Translation2<double>& linear_velocity,
+      [[maybe_unused]] const slp::Real<double>& angular_velocity,
+      [[maybe_unused]] const slp::Translation2<double>& linear_acceleration,
+      [[maybe_unused]] const slp::Real<double>& angular_acceleration) {
     // <v_x, v_y> and <u_x, u_y> must be parallel
     //
     //   (v ⋅ u)/‖v‖ = 1
     //   v ⋅ u = ‖v‖
     //   (v ⋅ u)² = ‖v‖²
-    auto dot = linear_velocity.dot(Translation2d{m_angle.cos(), m_angle.sin()});
+    auto dot = linear_velocity.dot(slp::Translation2{
+        Eigen::Vector2d{std::cos(m_angle), std::sin(m_angle)}});
     problem.subject_to(dot * dot == linear_velocity.squared_norm());
   }
 
  private:
-  trajopt::Rotation2d m_angle;
+  double m_angle;
 };
 
 }  // namespace trajopt

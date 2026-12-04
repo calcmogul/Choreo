@@ -4,12 +4,11 @@
 
 #include <cassert>
 
-#include <sleipnir/autodiff/expression_type.hpp>
-#include <sleipnir/autodiff/variable.hpp>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/symbol_exports.hpp"
 
 namespace trajopt {
@@ -36,11 +35,11 @@ class TRAJOPT_DLLEXPORT LinearVelocityMaxMagnitudeConstraint {
   /// @param angular_acceleration The robot's angular acceleration.
   void apply(
       slp::Problem<double>& problem,
-      [[maybe_unused]] const Pose2v<double>& pose,
-      const Translation2v<double>& linear_velocity,
-      [[maybe_unused]] const slp::Variable<double>& angular_velocity,
-      [[maybe_unused]] const Translation2v<double>& linear_acceleration,
-      [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
+      [[maybe_unused]] const slp::Pose2<double>& pose,
+      const slp::Translation2<double>& linear_velocity,
+      [[maybe_unused]] const slp::Real<double>& angular_velocity,
+      [[maybe_unused]] const slp::Translation2<double>& linear_acceleration,
+      [[maybe_unused]] const slp::Real<double>& angular_acceleration) {
     if (m_max_magnitude == 0.0) {
       problem.subject_to(linear_velocity.x() == 0.0);
       problem.subject_to(linear_velocity.y() == 0.0);

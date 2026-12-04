@@ -5,7 +5,9 @@
 #include <concepts>
 #include <variant>
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 
 #include "trajopt/constraint/angular_velocity_max_magnitude_constraint.hpp"
@@ -21,24 +23,22 @@
 #include "trajopt/constraint/point_point_min_constraint.hpp"
 #include "trajopt/constraint/pose_equality_constraint.hpp"
 #include "trajopt/constraint/translation_equality_constraint.hpp"
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 
 namespace trajopt {
 
 /// ConstraintLike concept.
 template <typename T>
-concept ConstraintLike =
-    requires(T self, slp::Problem<double>& problem, const Pose2v<double>& pose,
-             const Translation2v<double>& linear_velocity,
-             const slp::Variable<double>& angular_velocity,
-             const Translation2v<double>& linear_acceleration,
-             const slp::Variable<double>& angular_acceleration) {
-      {
-        self.apply(problem, pose, linear_velocity, angular_velocity,
-                   linear_acceleration, angular_acceleration)
-      } -> std::same_as<void>;
-    };
+concept ConstraintLike = requires(
+    T self, slp::Problem<double>& problem, const slp::Pose2<double>& pose,
+    const slp::Translation2<double>& linear_velocity,
+    const slp::Real<double>& angular_velocity,
+    const slp::Translation2<double>& linear_acceleration,
+    const slp::Real<double>& angular_acceleration) {
+  {
+    self.apply(problem, pose, linear_velocity, angular_velocity,
+               linear_acceleration, angular_acceleration)
+  } -> std::same_as<void>;
+};
 
 /// List of constraint types (must satisfy ConstraintLike concept).
 using Constraint = std::variant<
