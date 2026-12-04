@@ -42,7 +42,11 @@ class TRAJOPT_DLLEXPORT LinearAccelerationMaxMagnitudeConstraint {
       [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
     if (m_max_magnitude == 0.0) {
       problem.subject_to(linear_acceleration.x() == 0.0);
-      problem.subject_to(linear_acceleration.y() == 0.0);
+      // A differential drive's chassis-frame y acceleration is constant zero,
+      // which would make a 0 = 0 constraint
+      if (linear_acceleration.y().type() != slp::ExpressionType::CONSTANT) {
+        problem.subject_to(linear_acceleration.y() == 0.0);
+      }
     } else {
       problem.subject_to(linear_acceleration.squared_norm() <=
                          m_max_magnitude * m_max_magnitude);
