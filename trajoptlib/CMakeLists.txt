@@ -71,8 +71,8 @@ endif()
 
 FetchContent_Declare(
     Sleipnir
-    GIT_REPOSITORY https://github.com/SleipnirGroup/Sleipnir
-    GIT_TAG v0.6.6
+    GIT_REPOSITORY file:///home/tav/git/Sleipnir
+    GIT_TAG manifold-optimization
     GIT_SHALLOW ON
     SYSTEM
 )

@@ -15,13 +15,15 @@
 #include <vector>
 
 #include <Eigen/Core>
-#include <sleipnir/autodiff/variable.hpp>
+#include <Eigen/Geometry>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/rotation2.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
+#include <sleipnir/optimization/solver/control_flow.hpp>
 #include <sleipnir/optimization/solver/exit_status.hpp>
 #include <sleipnir/optimization/solver/iteration_info.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/rotation2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/cancellation.hpp"
 #include "trajopt/util/trajopt_util.hpp"
 
@@ -41,13 +43,9 @@
 
 namespace trajopt {
 
-inline Translation2d wheel_to_chassis_velocities(double vl, double vr) {
-  return Translation2d{(vl + vr) / 2, 0.0};
-}
-
-inline Translation2v<double> wheel_to_chassis_velocities(
-    slp::Variable<double> vl, slp::Variable<double> vr) {
-  return Translation2v<double>{(vl + vr) / 2, 0.0};
+inline slp::Translation2<double> wheel_to_chassis_velocities(
+    slp::Real<double> vl, slp::Real<double> vr) {
+  return slp::Translation2<double>{(vl + vr) / 2, 0.0};
 }
 
 DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
@@ -68,11 +66,9 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
   //   v = (vₗ + vᵣ) / 2
   //   ω = (vᵣ - vₗ) / (2r_b)
 
-  auto f =
-      [this](
-          const slp::VariableMatrix<double>& x,
-          const slp::VariableMatrix<double>& u) -> slp::VariableMatrix<double> {
-    slp::VariableMatrix<double> xdot{5};
+  auto f = [this](const slp::RealMatrix<double>& x,
+                  const slp::RealMatrix<double>& u) -> slp::RealMatrix<double> {
+    slp::RealMatrix<double> xdot{5};
 
     const auto& m = path.drivetrain.mass;
     double r_b = path.drivetrain.trackwidth / 2;
@@ -94,7 +90,8 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
   auto initial_guess = path_builder.calculate_spline_initial_guess();
 
   problem.add_callback(
-      [this, handle = handle](const slp::IterationInfo<double>&) -> bool {
+      [this,
+       handle = handle](const slp::IterationInfo<double>&) -> slp::ControlFlow {
         constexpr int fps = 60;
         constexpr std::chrono::duration<double> time_per_frame{1.0 / fps};
 
@@ -133,18 +130,18 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
   dts.reserve(samp_tot);
 
   for (size_t index = 0; index < samp_tot; ++index) {
-    x.emplace_back(problem.decision_variable());
-    y.emplace_back(problem.decision_variable());
-    θ.emplace_back(problem.decision_variable());
-    vl.emplace_back(problem.decision_variable());
-    vr.emplace_back(problem.decision_variable());
-    al.emplace_back(problem.decision_variable());
-    ar.emplace_back(problem.decision_variable());
+    x.emplace_back(problem.real_decision_variable());
+    y.emplace_back(problem.real_decision_variable());
+    θ.emplace_back(problem.real_decision_variable());
+    vl.emplace_back(problem.real_decision_variable());
+    vr.emplace_back(problem.real_decision_variable());
+    al.emplace_back(problem.real_decision_variable());
+    ar.emplace_back(problem.real_decision_variable());
 
-    Fl.emplace_back(problem.decision_variable());
-    Fr.emplace_back(problem.decision_variable());
+    Fl.emplace_back(problem.real_decision_variable());
+    Fr.emplace_back(problem.real_decision_variable());
 
-    dts.emplace_back(problem.decision_variable());
+    dts.emplace_back(problem.real_decision_variable());
   }
 
   constexpr int num_wheels = 2;
@@ -190,7 +187,7 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
       }
     }
   }
-  problem.minimize(std::accumulate(dts.begin(), dts.end(), slp::Variable{0.0}));
+  problem.minimize(std::accumulate(dts.begin(), dts.end(), slp::Real{0.0}));
 
   // Apply dynamics constraints
   for (size_t wpt_index = 0; wpt_index < wpt_cnt - 1; ++wpt_index) {
@@ -199,19 +196,19 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
     for (size_t sample_index = 0; sample_index < N_sgmt; ++sample_index) {
       size_t index = get_index(Ns, wpt_index, sample_index);
 
-      slp::VariableMatrix x_k{{x.at(index)},
-                              {y.at(index)},
-                              {θ.at(index)},
-                              {vl.at(index)},
-                              {vr.at(index)}};
-      slp::VariableMatrix u_k{{Fl.at(index)}, {Fr.at(index)}};
+      slp::RealMatrix x_k{{x.at(index)},
+                          {y.at(index)},
+                          {θ.at(index)},
+                          {vl.at(index)},
+                          {vr.at(index)}};
+      slp::RealMatrix u_k{{Fl.at(index)}, {Fr.at(index)}};
 
-      slp::VariableMatrix x_k_1{{x.at(index + 1)},
-                                {y.at(index + 1)},
-                                {θ.at(index + 1)},
-                                {vl.at(index + 1)},
-                                {vr.at(index + 1)}};
-      slp::VariableMatrix u_k_1{{Fl.at(index + 1)}, {Fr.at(index + 1)}};
+      slp::RealMatrix x_k_1{{x.at(index + 1)},
+                            {y.at(index + 1)},
+                            {θ.at(index + 1)},
+                            {vl.at(index + 1)},
+                            {vr.at(index + 1)}};
+      slp::RealMatrix u_k_1{{Fl.at(index + 1)}, {Fr.at(index + 1)}};
 
       auto dt_k = dts.at(index);
       if (sample_index < N_sgmt - 1) {
@@ -270,11 +267,12 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
     // First index of next wpt - 1
     size_t index = get_index(Ns, wpt_index, 0);
 
-    Pose2v<double> pose_k{x.at(index), y.at(index), {θ.at(index)}};
-    Translation2v<double> v_k =
+    slp::Pose2<double> pose_k{{x.at(index), y.at(index)},
+                              slp::Rotation2<double>{θ.at(index)}};
+    slp::Translation2<double> v_k =
         wheel_to_chassis_velocities(vl.at(index), vr.at(index));
     auto ω_k = (vr.at(index) - vl.at(index)) / path.drivetrain.trackwidth;
-    Translation2v<double> a_k =
+    slp::Translation2<double> a_k =
         wheel_to_chassis_velocities(al.at(index), ar.at(index));
     auto α_k = (ar.at(index) - al.at(index)) / path.drivetrain.trackwidth;
 
@@ -307,11 +305,12 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
     size_t end_index = get_index(Ns, sgmt_index + 1, 0);
 
     for (size_t index = start_index; index < end_index; ++index) {
-      Pose2v<double> pose_k{x.at(index), y.at(index), {θ.at(index)}};
-      Translation2v<double> v_k =
+      slp::Pose2<double> pose_k{{x.at(index), y.at(index)},
+                                slp::Rotation2<double>{θ.at(index)}};
+      slp::Translation2<double> v_k =
           wheel_to_chassis_velocities(vl.at(index), vr.at(index));
       auto ω_k = (vr.at(index) - vl.at(index)) / path.drivetrain.trackwidth;
-      Translation2v<double> a_k =
+      slp::Translation2<double> a_k =
           wheel_to_chassis_velocities(al.at(index), ar.at(index));
       auto α_k = (ar.at(index) - al.at(index)) / path.drivetrain.trackwidth;
 
@@ -329,7 +328,7 @@ DifferentialTrajectoryGenerator::DifferentialTrajectoryGenerator(
 
 std::expected<DifferentialSolution, slp::ExitStatus>
 DifferentialTrajectoryGenerator::generate(bool diagnostics) {
-  get_cancellation_flag() = 0;
+  get_cancellation_flag() = slp::ControlFlow::CONTINUE;
 
   // tolerance of 1e-4 is 0.1 mm
   auto status = problem.solve({.tolerance = 1e-4, .diagnostics = diagnostics});
@@ -364,9 +363,8 @@ void DifferentialTrajectoryGenerator::apply_initial_guess(
     double heading = solution.heading[sample_index];
     double last_heading = solution.heading[sample_index - 1];
 
-    double ω =
-        Rotation2d{heading}.rotate_by(-Rotation2d{last_heading}).radians() /
-        solution.dt[sample_index];
+    double ω = Eigen::Rotation2Dd{heading - last_heading}.smallestAngle() /
+               solution.dt[sample_index];
     vl[sample_index].set_value(
         (linear_velocity - path.drivetrain.trackwidth / 2 * ω));
     vr[sample_index].set_value(
@@ -384,7 +382,7 @@ DifferentialSolution
 DifferentialTrajectoryGenerator::construct_differential_solution() {
   auto get_value = [](auto& var) { return var.value(); };
 
-  auto vector_value = [&](std::vector<slp::Variable<double>>& row) {
+  auto vector_value = [&](std::vector<slp::Real<double>>& row) {
     return row | std::views::transform(get_value) |
            std::ranges::to<std::vector>();
   };

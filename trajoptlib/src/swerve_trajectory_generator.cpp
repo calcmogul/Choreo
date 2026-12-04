@@ -14,14 +14,17 @@
 #include <variant>
 #include <vector>
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/rotation2.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
+#include <sleipnir/optimization/solver/control_flow.hpp>
 #include <sleipnir/optimization/solver/exit_status.hpp>
 #include <sleipnir/optimization/solver/iteration_info.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/rotation2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/cancellation.hpp"
 #include "trajopt/util/trajopt_util.hpp"
 
@@ -48,7 +51,8 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
   auto initial_guess = path_builder.calculate_linear_initial_guess();
 
   problem.add_callback(
-      [this, handle = handle](const slp::IterationInfo<double>&) -> bool {
+      [this,
+       handle = handle](const slp::IterationInfo<double>&) -> slp::ControlFlow {
         constexpr int fps = 60;
         constexpr std::chrono::duration<double> time_per_frame{1.0 / fps};
 
@@ -76,8 +80,7 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
 
   x.reserve(samp_tot);
   y.reserve(samp_tot);
-  cosθ.reserve(samp_tot);
-  sinθ.reserve(samp_tot);
+  θ.reserve(samp_tot);
   vx.reserve(samp_tot);
   vy.reserve(samp_tot);
   ω.reserve(samp_tot);
@@ -97,23 +100,22 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
   dts.reserve(samp_tot);
 
   for (size_t index = 0; index < samp_tot; ++index) {
-    x.emplace_back(problem.decision_variable());
-    y.emplace_back(problem.decision_variable());
-    cosθ.emplace_back(problem.decision_variable());
-    sinθ.emplace_back(problem.decision_variable());
-    vx.emplace_back(problem.decision_variable());
-    vy.emplace_back(problem.decision_variable());
-    ω.emplace_back(problem.decision_variable());
-    ax.emplace_back(problem.decision_variable());
-    ay.emplace_back(problem.decision_variable());
-    α.emplace_back(problem.decision_variable());
+    x.emplace_back(problem.real_decision_variable());
+    y.emplace_back(problem.real_decision_variable());
+    θ.emplace_back(problem.rotation2_decision_variable());
+    vx.emplace_back(problem.real_decision_variable());
+    vy.emplace_back(problem.real_decision_variable());
+    ω.emplace_back(problem.real_decision_variable());
+    ax.emplace_back(problem.real_decision_variable());
+    ay.emplace_back(problem.real_decision_variable());
+    α.emplace_back(problem.real_decision_variable());
 
     for (size_t module_index = 0; module_index < module_cnt; ++module_index) {
-      Fx.at(index).emplace_back(problem.decision_variable());
-      Fy.at(index).emplace_back(problem.decision_variable());
+      Fx.at(index).emplace_back(problem.real_decision_variable());
+      Fy.at(index).emplace_back(problem.real_decision_variable());
     }
 
-    dts.emplace_back(problem.decision_variable());
+    dts.emplace_back(problem.real_decision_variable());
   }
 
   double min_width = INFINITY;
@@ -133,9 +135,9 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
   const double chassis_max_a = chassis_max_force / path.drivetrain.mass;
   const double chassis_max_v =
       path.drivetrain.wheel_radius * path.drivetrain.wheel_max_angular_velocity;
-  const double wheel_max_position_radius =
-      std::ranges::max(path.drivetrain.modules, {}, &Translation2d::norm)
-          .norm();
+  const double wheel_max_position_radius = std::ranges::max(
+      path.drivetrain.modules |
+      std::views::transform([](const auto& module) { return module.norm(); }));
   const double chassis_max_ω = chassis_max_v / wheel_max_position_radius;
   const double chassis_max_α = chassis_max_a / wheel_max_position_radius;
   for (size_t sgmt_index = 0; sgmt_index < Ns.size(); ++sgmt_index) {
@@ -173,7 +175,7 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
       }
     }
   }
-  problem.minimize(std::accumulate(dts.begin(), dts.end(), slp::Variable{0.0}));
+  problem.minimize(std::accumulate(dts.begin(), dts.end(), slp::Real{0.0}));
 
   // Apply kinematics constraints
   for (size_t wpt_index = 0; wpt_index < wpt_cnt - 1; ++wpt_index) {
@@ -182,20 +184,20 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
     for (size_t sample_index = 0; sample_index < N_sgmt; ++sample_index) {
       size_t index = get_index(Ns, wpt_index, sample_index);
 
-      Translation2v<double> x_k{x.at(index), y.at(index)};
-      Translation2v<double> x_k_1{x.at(index + 1), y.at(index + 1)};
+      slp::Translation2<double> x_k{x.at(index), y.at(index)};
+      slp::Translation2<double> x_k_1{x.at(index + 1), y.at(index + 1)};
 
-      Rotation2v<double> θ_k{cosθ.at(index), sinθ.at(index)};
-      Rotation2v<double> θ_k_1{cosθ.at(index + 1), sinθ.at(index + 1)};
+      const auto& θ_k = θ.at(index);
+      const auto& θ_k_1 = θ.at(index + 1);
 
-      Translation2v<double> v_k{vx.at(index), vy.at(index)};
-      Translation2v<double> v_k_1{vx.at(index + 1), vy.at(index + 1)};
+      slp::Translation2<double> v_k{vx.at(index), vy.at(index)};
+      slp::Translation2<double> v_k_1{vx.at(index + 1), vy.at(index + 1)};
 
       auto ω_k = ω.at(index);
       auto ω_k_1 = ω.at(index + 1);
 
-      Translation2v<double> a_k{ax.at(index), ay.at(index)};
-      Translation2v<double> a_k_1{ax.at(index + 1), ay.at(index + 1)};
+      slp::Translation2<double> a_k{ax.at(index), ay.at(index)};
+      slp::Translation2<double> a_k_1{ax.at(index + 1), ay.at(index + 1)};
 
       auto α_k = α.at(index);
       auto α_k_1 = α.at(index + 1);
@@ -211,43 +213,43 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
       // vₖ₊₁ = vₖ + aₖt
       // ωₖ₊₁ = ωₖ + αₖt
       problem.subject_to(x_k_1 == x_k + v_k * dt_k + a_k * 0.5 * dt_k * dt_k);
-      problem.subject_to(θ_k_1 ==
-                         θ_k + Rotation2v<double>{ω_k * dt_k} +
-                             Rotation2v<double>{α_k * 0.5 * dt_k * dt_k});
+      problem.subject_to(
+          θ_k_1 ==
+          θ_k * slp::Rotation2<double>{ω_k * dt_k + α_k * 0.5 * dt_k * dt_k});
       problem.subject_to(v_k_1 == v_k + a_k * dt_k);
       problem.subject_to(ω_k_1 == ω_k + α_k * dt_k);
     }
   }
 
   for (size_t index = 0; index < samp_tot; ++index) {
-    Rotation2v<double> θ_k{cosθ.at(index), sinθ.at(index)};
-    Translation2v<double> v_k{vx.at(index), vy.at(index)};
+    const auto& θ_k = θ.at(index);
+    slp::Translation2<double> v_k{vx.at(index), vy.at(index)};
 
     // Solve for net force
     auto Fx_net = std::accumulate(Fx.at(index).begin(), Fx.at(index).end(),
-                                  slp::Variable{0.0});
+                                  slp::Real{0.0});
     auto Fy_net = std::accumulate(Fy.at(index).begin(), Fy.at(index).end(),
-                                  slp::Variable{0.0});
+                                  slp::Real{0.0});
 
     // Solve for net torque
-    slp::Variable τ_net = 0.0;
+    slp::Real τ_net = 0.0;
     for (size_t module_index = 0; module_index < path.drivetrain.modules.size();
          ++module_index) {
       const auto& translation = path.drivetrain.modules.at(module_index);
-      auto r = translation.rotate_by(θ_k);
-      Translation2v<double> F{Fx.at(index).at(module_index),
-                              Fy.at(index).at(module_index)};
+      auto r = slp::Translation2<double>{translation}.rotate_by(θ_k);
+      slp::Translation2<double> F{Fx.at(index).at(module_index),
+                                  Fy.at(index).at(module_index)};
 
       τ_net += r.cross(F);
     }
 
     // Apply module power constraints
-    auto v_wrt_robot = v_k.rotate_by(-θ_k);
+    auto v_wrt_robot = v_k.rotate_by(θ_k.inverse());
     for (size_t module_index = 0; module_index < path.drivetrain.modules.size();
          ++module_index) {
       const auto& translation = path.drivetrain.modules.at(module_index);
 
-      Translation2v<double> v_wheel_wrt_robot{
+      slp::Translation2<double> v_wheel_wrt_robot{
           v_wrt_robot.x() - translation.y() * ω.at(index),
           v_wrt_robot.y() + translation.x() * ω.at(index)};
       const double v_max = path.drivetrain.wheel_radius *
@@ -256,8 +258,8 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
       // |v|₂² ≤ vₘₐₓ²
       problem.subject_to(v_wheel_wrt_robot.squared_norm() <= v_max * v_max);
 
-      Translation2v<double> module_force{Fx.at(index).at(module_index),
-                                         Fy.at(index).at(module_index)};
+      slp::Translation2<double> module_force{Fx.at(index).at(module_index),
+                                             Fy.at(index).at(module_index)};
 
       // τ = r x F
       // F = τ/r
@@ -290,11 +292,10 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
     // First index of next wpt - 1
     size_t index = get_index(Ns, wpt_index, 0);
 
-    Pose2v<double> pose_k{
-        x.at(index), y.at(index), {cosθ.at(index), sinθ.at(index)}};
-    Translation2v<double> v_k{vx.at(index), vy.at(index)};
+    slp::Pose2<double> pose_k{{x.at(index), y.at(index)}, θ.at(index)};
+    slp::Translation2<double> v_k{vx.at(index), vy.at(index)};
     auto ω_k = ω.at(index);
-    Translation2v<double> a_k{ax.at(index), ay.at(index)};
+    slp::Translation2<double> a_k{ax.at(index), ay.at(index)};
     auto α_k = α.at(index);
 
     auto& constraints = path.waypoints.at(wpt_index).waypoint_constraints;
@@ -326,11 +327,10 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
     size_t end_index = get_index(Ns, sgmt_index + 1, 0);
 
     for (size_t index = start_index; index < end_index; ++index) {
-      Pose2v<double> pose_k{
-          x.at(index), y.at(index), {cosθ.at(index), sinθ.at(index)}};
-      Translation2v<double> v_k{vx.at(index), vy.at(index)};
+      slp::Pose2<double> pose_k{{x.at(index), y.at(index)}, θ.at(index)};
+      slp::Translation2<double> v_k{vx.at(index), vy.at(index)};
       auto ω_k = ω.at(index);
-      Translation2v<double> a_k{ax.at(index), ay.at(index)};
+      slp::Translation2<double> a_k{ax.at(index), ay.at(index)};
       auto α_k = α.at(index);
 
       for (auto& constraint :
@@ -347,7 +347,7 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
 
 std::expected<SwerveSolution, slp::ExitStatus>
 SwerveTrajectoryGenerator::generate(bool diagnostics) {
-  get_cancellation_flag() = 0;
+  get_cancellation_flag() = slp::ControlFlow::CONTINUE;
 
   // tolerance of 1e-4 is 0.1 mm
   auto status = problem.solve({.tolerance = 1e-4, .diagnostics = diagnostics});
@@ -366,8 +366,8 @@ void SwerveTrajectoryGenerator::apply_initial_guess(
   for (size_t sample_index = 0; sample_index < sample_total; ++sample_index) {
     x[sample_index].set_value(solution.x[sample_index]);
     y[sample_index].set_value(solution.y[sample_index]);
-    cosθ[sample_index].set_value(solution.thetacos[sample_index]);
-    sinθ[sample_index].set_value(solution.thetasin[sample_index]);
+    θ[sample_index].set_value(std::atan2(solution.thetasin[sample_index],
+                                         solution.thetacos[sample_index]));
   }
 
   vx[0].set_value(0.0);
@@ -390,10 +390,11 @@ void SwerveTrajectoryGenerator::apply_initial_guess(
     double last_cosθ = solution.thetacos[sample_index - 1];
     double last_sinθ = solution.thetasin[sample_index - 1];
 
-    ω[sample_index].set_value(Rotation2d{cosθ, sinθ}
-                                  .rotate_by(-Rotation2d{last_cosθ, last_sinθ})
-                                  .radians() /
-                              solution.dt[sample_index]);
+    Eigen::Rotation2Dd heading{std::atan2(sinθ, cosθ)};
+    Eigen::Rotation2Dd last_heading{std::atan2(last_sinθ, last_cosθ)};
+    ω[sample_index].set_value(
+        (last_heading.inverse() * heading).smallestAngle() /
+        solution.dt[sample_index]);
 
     ax[sample_index].set_value(
         (vx[sample_index].value() - vx[sample_index - 1].value()) /
@@ -410,26 +411,38 @@ void SwerveTrajectoryGenerator::apply_initial_guess(
 SwerveSolution SwerveTrajectoryGenerator::construct_swerve_solution() {
   auto get_value = [](auto& var) { return var.value(); };
 
-  auto vector_value = [&](std::vector<slp::Variable<double>>& row) {
+  auto vector_value = [&](std::vector<slp::Real<double>>& row) {
     return row | std::views::transform(get_value) |
            std::ranges::to<std::vector>();
   };
 
-  auto matrix_value =
-      [&](std::vector<std::vector<slp::Variable<double>>>& mat) {
-        return mat | std::views::transform([&](auto& v) {
-                 return v | std::views::transform(get_value) |
-                        std::ranges::to<std::vector>();
-               }) |
-               std::ranges::to<std::vector>();
-      };
+  auto matrix_value = [&](std::vector<std::vector<slp::Real<double>>>& mat) {
+    return mat | std::views::transform([&](auto& v) {
+             return v | std::views::transform(get_value) |
+                    std::ranges::to<std::vector>();
+           }) |
+           std::ranges::to<std::vector>();
+  };
 
-  return SwerveSolution{
-      vector_value(dts),  vector_value(x),    vector_value(y),
-      vector_value(cosθ), vector_value(sinθ), vector_value(vx),
-      vector_value(vy),   vector_value(ω),    vector_value(ax),
-      vector_value(ay),   vector_value(α),    matrix_value(Fx),
-      matrix_value(Fy)};
+  auto rotation_cos = [](std::vector<slp::Rotation2<double>>& rotations) {
+    return rotations | std::views::transform([](auto& rotation) {
+             return slp::Real<double>{rotation.cos()}.value();
+           }) |
+           std::ranges::to<std::vector>();
+  };
+
+  auto rotation_sin = [](std::vector<slp::Rotation2<double>>& rotations) {
+    return rotations | std::views::transform([](auto& rotation) {
+             return slp::Real<double>{rotation.sin()}.value();
+           }) |
+           std::ranges::to<std::vector>();
+  };
+
+  return SwerveSolution{vector_value(dts), vector_value(x), vector_value(y),
+                        rotation_cos(θ),   rotation_sin(θ), vector_value(vx),
+                        vector_value(vy),  vector_value(ω), vector_value(ax),
+                        vector_value(ay),  vector_value(α), matrix_value(Fx),
+                        matrix_value(Fy)};
 }
 
 }  // namespace trajopt

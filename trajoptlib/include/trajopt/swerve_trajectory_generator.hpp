@@ -10,11 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <Eigen/Core>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/rotation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 #include <sleipnir/optimization/solver/exit_status.hpp>
 
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/path/path.hpp"
 #include "trajopt/path/path_builder.hpp"
 #include "trajopt/util/symbol_exports.hpp"
@@ -44,7 +45,7 @@ struct TRAJOPT_DLLEXPORT SwerveDrivetrain {
   /// Translation of each swerve module from the origin of the robot coordinate
   /// system to the center of the module (m). There's usually one in each
   /// corner.
-  std::vector<Translation2d> modules;
+  std::vector<Eigen::Vector2d> modules;
 };
 
 /// The swerve drive trajectory optimization solution.
@@ -229,23 +230,22 @@ class TRAJOPT_DLLEXPORT SwerveTrajectoryGenerator {
   SwervePath path;
 
   /// State Variables
-  std::vector<slp::Variable<double>> x;
-  std::vector<slp::Variable<double>> y;
-  std::vector<slp::Variable<double>> cosθ;
-  std::vector<slp::Variable<double>> sinθ;
-  std::vector<slp::Variable<double>> vx;
-  std::vector<slp::Variable<double>> vy;
-  std::vector<slp::Variable<double>> ω;
-  std::vector<slp::Variable<double>> ax;
-  std::vector<slp::Variable<double>> ay;
-  std::vector<slp::Variable<double>> α;
+  std::vector<slp::Real<double>> x;
+  std::vector<slp::Real<double>> y;
+  std::vector<slp::Rotation2<double>> θ;
+  std::vector<slp::Real<double>> vx;
+  std::vector<slp::Real<double>> vy;
+  std::vector<slp::Real<double>> ω;
+  std::vector<slp::Real<double>> ax;
+  std::vector<slp::Real<double>> ay;
+  std::vector<slp::Real<double>> α;
 
   /// Input Variables
-  std::vector<std::vector<slp::Variable<double>>> Fx;
-  std::vector<std::vector<slp::Variable<double>>> Fy;
+  std::vector<std::vector<slp::Real<double>>> Fx;
+  std::vector<std::vector<slp::Real<double>>> Fy;
 
   /// Time Variables
-  std::vector<slp::Variable<double>> dts;
+  std::vector<slp::Real<double>> dts;
 
   /// Discretization Constants
   std::vector<size_t> Ns;

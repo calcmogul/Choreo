@@ -6,11 +6,12 @@
 #include <cmath>
 #include <utility>
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <Eigen/Core>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/symbol_exports.hpp"
 
 namespace trajopt {
@@ -26,7 +27,7 @@ class TRAJOPT_DLLEXPORT PointAtConstraint {
   /// @param heading_tolerance The allowed robot heading tolerance (radians).
   ///     Must be nonnegative.
   /// @param flip Whether to point away from the field point.
-  explicit PointAtConstraint(Translation2d field_point,
+  explicit PointAtConstraint(Eigen::Vector2d field_point,
                              double heading_tolerance, bool flip = false)
       : m_field_point{std::move(field_point)},
         m_heading_tolerance{heading_tolerance},
@@ -43,11 +44,11 @@ class TRAJOPT_DLLEXPORT PointAtConstraint {
   /// @param linear_acceleration The robot's linear acceleration.
   /// @param angular_acceleration The robot's angular acceleration.
   void apply(
-      slp::Problem<double>& problem, const Pose2v<double>& pose,
-      [[maybe_unused]] const Translation2v<double>& linear_velocity,
-      [[maybe_unused]] const slp::Variable<double>& angular_velocity,
-      [[maybe_unused]] const Translation2v<double>& linear_acceleration,
-      [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
+      slp::Problem<double>& problem, const slp::Pose2<double>& pose,
+      [[maybe_unused]] const slp::Translation2<double>& linear_velocity,
+      [[maybe_unused]] const slp::Real<double>& angular_velocity,
+      [[maybe_unused]] const slp::Translation2<double>& linear_acceleration,
+      [[maybe_unused]] const slp::Real<double>& angular_acceleration) {
     // dx,dy = desired heading
     // ux,uy = unit vector of desired heading
     // hx,hy = heading
@@ -55,8 +56,8 @@ class TRAJOPT_DLLEXPORT PointAtConstraint {
     //
     // constrain dot to cos(1.0), which is colinear
     // and cos(theta_tolerance)
-    auto dx = m_field_point.x() - pose.x();
-    auto dy = m_field_point.y() - pose.y();
+    auto dx = m_field_point.x() - pose.translation().x();
+    auto dy = m_field_point.y() - pose.translation().y();
     auto dot = pose.rotation().cos() * dx + pose.rotation().sin() * dy;
     if (!m_flip) {
       // dot close to 1 * hypot (point toward)
@@ -70,7 +71,7 @@ class TRAJOPT_DLLEXPORT PointAtConstraint {
   }
 
  private:
-  Translation2d m_field_point;
+  Eigen::Vector2d m_field_point;
   double m_heading_tolerance;
   bool m_flip;
 };

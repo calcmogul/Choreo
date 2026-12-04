@@ -2,11 +2,12 @@
 
 #pragma once
 
-#include <sleipnir/autodiff/variable.hpp>
+#include <Eigen/Core>
+#include <sleipnir/autodiff/pose2.hpp>
+#include <sleipnir/autodiff/real.hpp>
+#include <sleipnir/autodiff/translation2.hpp>
 #include <sleipnir/optimization/problem.hpp>
 
-#include "trajopt/geometry/pose2.hpp"
-#include "trajopt/geometry/translation2.hpp"
 #include "trajopt/util/symbol_exports.hpp"
 
 namespace trajopt {
@@ -17,7 +18,7 @@ class TRAJOPT_DLLEXPORT TranslationEqualityConstraint {
   /// Constructs a TranslationEqualityConstraint.
   ///
   /// @param translation The robot's translation.
-  explicit TranslationEqualityConstraint(const Translation2d& translation)
+  explicit TranslationEqualityConstraint(const Eigen::Vector2d& translation)
       : m_translation{translation} {}
 
   /// Applies this constraint to the given problem.
@@ -29,16 +30,17 @@ class TRAJOPT_DLLEXPORT TranslationEqualityConstraint {
   /// @param linear_acceleration The robot's linear acceleration.
   /// @param angular_acceleration The robot's angular acceleration.
   void apply(
-      slp::Problem<double>& problem, const Pose2v<double>& pose,
-      [[maybe_unused]] const Translation2v<double>& linear_velocity,
-      [[maybe_unused]] const slp::Variable<double>& angular_velocity,
-      [[maybe_unused]] const Translation2v<double>& linear_acceleration,
-      [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
-    problem.subject_to(pose.translation() == m_translation);
+      slp::Problem<double>& problem, const slp::Pose2<double>& pose,
+      [[maybe_unused]] const slp::Translation2<double>& linear_velocity,
+      [[maybe_unused]] const slp::Real<double>& angular_velocity,
+      [[maybe_unused]] const slp::Translation2<double>& linear_acceleration,
+      [[maybe_unused]] const slp::Real<double>& angular_acceleration) {
+    problem.subject_to(pose.translation() ==
+                       slp::Translation2<double>(m_translation));
   }
 
  private:
-  trajopt::Translation2d m_translation;
+  Eigen::Vector2d m_translation;
 };
 
 }  // namespace trajopt
