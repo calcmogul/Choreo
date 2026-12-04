@@ -34,13 +34,13 @@ class TRAJOPT_DLLEXPORT LinearVelocityDirectionConstraint {
       [[maybe_unused]] const slp::Variable<double>& angular_velocity,
       [[maybe_unused]] const Translation2v<double>& linear_acceleration,
       [[maybe_unused]] const slp::Variable<double>& angular_acceleration) {
-    // <v_x, v_y> and <u_x, u_y> must be parallel
+    // <v_x, v_y> must point in the direction of <u_x, u_y>
     //
-    //   (v ⋅ u)/‖v‖ = 1
-    //   v ⋅ u = ‖v‖
-    //   (v ⋅ u)² = ‖v‖²
-    auto dot = linear_velocity.dot(Translation2d{m_angle.cos(), m_angle.sin()});
-    problem.subject_to(dot * dot == linear_velocity.squared_norm());
+    //   v × u = 0
+    //   v ⋅ u ≥ 0
+    Translation2d u{m_angle.cos(), m_angle.sin()};
+    problem.subject_to(linear_velocity.cross(u) == 0.0);
+    problem.subject_to(linear_velocity.dot(u) >= 0.0);
   }
 
  private:

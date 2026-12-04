@@ -25,6 +25,11 @@ class TRAJOPT_DLLEXPORT LinearVelocityMaxMagnitudeConstraint {
     assert(max_magnitude >= 0.0);
   }
 
+  /// Returns the maximum linear velocity magnitude.
+  ///
+  /// @return The maximum linear velocity magnitude.
+  double max_magnitude() const { return m_max_magnitude; }
+
   /// Applies this constraint to the given problem.
   ///
   /// @param problem The optimization problem.

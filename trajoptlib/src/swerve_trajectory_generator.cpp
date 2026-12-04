@@ -297,7 +297,24 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
     Translation2v<double> a_k{ax.at(index), ay.at(index)};
     auto α_k = α.at(index);
 
-    for (auto& constraint : path.waypoints.at(wpt_index).waypoint_constraints) {
+    auto& constraints = path.waypoints.at(wpt_index).waypoint_constraints;
+
+    // A waypoint with zero velocity has no velocity direction
+    const bool zero_velocity =
+        std::ranges::any_of(constraints, [](const auto& constraint) {
+          const auto* velocity_constraint =
+              std::get_if<LinearVelocityMaxMagnitudeConstraint>(&constraint);
+          return velocity_constraint != nullptr &&
+                 velocity_constraint->max_magnitude() == 0.0;
+        });
+
+    for (auto& constraint : constraints) {
+      if (zero_velocity &&
+          std::holds_alternative<LinearVelocityDirectionConstraint>(
+              constraint)) {
+        continue;
+      }
+
       std::visit(
           [&](auto&& arg) { arg.apply(problem, pose_k, v_k, ω_k, a_k, α_k); },
           constraint);

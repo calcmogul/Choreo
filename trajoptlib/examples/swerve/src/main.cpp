@@ -138,10 +138,10 @@ int main() {
     // aligning the heading without the pose constraint since it's most optimal.
     path.translation_wpt(2, {1.0, 2.0});
 
-    // Realign behind the station
+    // Realign behind the station, backing away while still facing it
     path.pose_wpt(3, {1.0, 1.0, std::numbers::pi / 2});
     path.wpt_angular_velocity_max_magnitude(3, 0.0);
-    path.wpt_linear_velocity_direction(3, std::numbers::pi / 2);
+    path.wpt_linear_velocity_direction(3, -std::numbers::pi / 2);
 
     // Ending position
     path.pose_wpt(4, {2.0, 0.0, std::numbers::pi});
