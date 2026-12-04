@@ -72,8 +72,8 @@ endif()
 FetchContent_Declare(
     Sleipnir
     GIT_REPOSITORY https://github.com/calcmogul/Sleipnir
-    # main on 2026-12-12
-    GIT_TAG a4acb0a0c65ef08f778befd31eb08786d58fdee6
+    GIT_TAG manifold-optimization
+    GIT_SHALLOW ON
     SYSTEM
 )
 FetchContent_MakeAvailable(Sleipnir)
