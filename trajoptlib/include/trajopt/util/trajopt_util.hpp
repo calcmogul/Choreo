@@ -82,6 +82,21 @@ inline std::vector<double> angle_linspace(double start, double end,
   return linspace(start, start + angle_modulus(end - start), num_samples);
 }
 
+/// Unwraps a sequence of angles in place so each angle is within π of the
+/// previous one.
+///
+/// Angles from atan2() lie in (-π, π], so a sequence that crosses ±π has a 2π
+/// jump. If such a sequence seeds an unbounded heading decision variable, the
+/// dynamics constraints treat the jump as a real rotation, and the solver
+/// converges to a solution with an extra full turn.
+///
+/// @param angles Angles in radians.
+inline void unwrap_angles(std::vector<double>& angles) {
+  for (size_t i = 1; i < angles.size(); ++i) {
+    angles[i] = angles[i - 1] + angle_modulus(angles[i] - angles[i - 1]);
+  }
+}
+
 /// Returns the time a trapezoid profile takes to travel a given distance from
 /// rest to rest.
 ///
