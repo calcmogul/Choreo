@@ -28,6 +28,10 @@ def main():
                 # error: conflicting types for '_mm_prefetch' [clang-diagnostic-error]
                 if not next_arg.startswith("/usr/lib/gcc/"):
                     out_args += ["-isystem", next_arg]
+            elif arg == "-nostdinc":
+                # Without the GCC include directories, clang-tidy needs its own
+                # builtin headers (e.g., stddef.h)
+                continue
             else:
                 out_args.append(arg)
 
