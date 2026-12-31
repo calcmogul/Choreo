@@ -191,17 +191,8 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
     auto Fy_net = std::accumulate(Fy.at(index).begin(), Fy.at(index).end(),
                                   slp::Real{0.0});
 
-    // Solve for net torque
+    // Net torque, accumulated in the robot frame
     slp::Real τ_net = 0.0;
-    for (size_t module_index = 0; module_index < path.drivetrain.modules.size();
-         ++module_index) {
-      const auto& translation = path.drivetrain.modules.at(module_index);
-      auto r = θ_k * translation;
-      slp::RealVector<double> F{{Fx.at(index).at(module_index)},
-                                {Fy.at(index).at(module_index)}};
-
-      τ_net += slp::cross(r, F)[0];
-    }
 
     // Apply module power constraints
     auto v_wrt_robot = θ_k.inverse() * v_k;
@@ -212,19 +203,29 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
       slp::RealVector<double> v_wheel_wrt_robot{
           {v_wrt_robot[0] - translation.y() * ω.at(index)},
           {v_wrt_robot[1] + translation.x() * ω.at(index)}};
-      const double v_max = path.drivetrain.wheel_radius *
-                           path.drivetrain.wheel_max_angular_velocity;
-
-      // |v|₂² ≤ vₘₐₓ²
-      problem.subject_to(v_wheel_wrt_robot.squared_norm() <= v_max * v_max);
-
       slp::RealVector<double> module_force{{Fx.at(index).at(module_index)},
                                            {Fy.at(index).at(module_index)}};
 
+      const auto kV = path.drivetrain.motor_config.kV;
+      const auto R = path.drivetrain.motor_config.resistance();
+      const auto I_supply_limit = path.drivetrain.motor_config.supply_limit;
+      const auto I_stator_limit = path.drivetrain.motor_config.stator_limit;
+      const auto kT_over_r =
+          path.drivetrain.motor_config.kT / path.drivetrain.wheel_radius;
+      const auto kV_over_r = kV / path.drivetrain.wheel_radius;
+      constexpr double v_supply = 12.0;
+
+      const auto kS = path.drivetrain.motor_config.kS;
+      // assume rolling friction is equal to static friction for simplicity
+      // since rolling friction is not a common SysID term - conservative
+      // simplification to model increased V_motor due to kS
+      const double I_free = kS / R;
+
+      auto F_wrt_robot = θ_k.inverse() * module_force;
+
       // τ = r x F
-      // F = τ/r
-      const double wheel_max_force =
-          path.drivetrain.wheel_max_torque / path.drivetrain.wheel_radius;
+      τ_net +=
+          translation.x() * F_wrt_robot[1] - translation.y() * F_wrt_robot[0];
 
       // friction = μmg
       const double normal_force_per_wheel =
@@ -232,10 +233,54 @@ SwerveTrajectoryGenerator::SwerveTrajectoryGenerator(
       const double wheel_max_friction_force =
           path.drivetrain.wheel_cof * normal_force_per_wheel;
 
-      const double F_max = std::min(wheel_max_force, wheel_max_friction_force);
+      auto v_norm = slp::sqrt(v_wheel_wrt_robot.squared_norm() + 1e-4);
+      auto F_dot_v = F_wrt_robot.dot(v_wheel_wrt_robot);
+      auto F_longitudinal = F_dot_v / v_norm;
+      auto F_lateral = slp::cross(v_wheel_wrt_robot, F_wrt_robot)[0] / v_norm;
+
+      // Tire induced drag: F_drag = F_lateral sin(α), where α is the slip angle
+      // between the wheel heading and its velocity. For a linear tire,
+      // α ≈ F_lateral / C_α, so F_drag ≈ F_lateral² / C_α.
+      //
+      // TODO: The cornering stiffness C_α (N/rad) is a placeholder that reaches
+      // the example robot's 165 N friction limit at α = 0.15 rad. Replace it
+      // with measured data.
+      constexpr double C_α = 1100.0;
+      auto F_drag = F_lateral * F_lateral / C_α;
+
+      // smooth free current around zero velocity for solver stability
+      auto friction_factor = v_norm / (v_norm + 1e-4);
+
+      // motor force is force in wheel direction + force to overcome drag from
+      // scrub + free current
+      auto I_motor =
+          (F_longitudinal + F_drag) / kT_over_r + I_free * friction_factor;
+      auto V_emf = v_norm * kV_over_r;
+      auto V_motor = I_motor * R + V_emf;
+
+      // stator
+      // We need to constrain motor output brake force so that the solver
+      // doesn't abuse lateral drag force to generate extremely strong braking
+      // forces. Do this by constraining I_propulsive, the portion of current
+      // that generates longitudinal force, to be above -I_stator_limit.
+      // -I_stator_limit ≤ I_propulsive ≤ I_motor ≤ I_stator_limit
+      // I_propulsive = F_long/kT_over_r ≥ -I_stator_limit
+      //              = F_dot_v / (v_norm * kT_over_r) ≥ -I_stator_limit
+      //              = F_dot_v + I_stator_limit * kT_over_r * v_norm ≥ 0
+      problem.subject_to(F_dot_v + I_stator_limit * kT_over_r * v_norm >= 0);
+      problem.subject_to(I_motor <= I_stator_limit);
+
+      // supply voltage
+      problem.subject_to(slp::bounds(-v_supply, V_motor, v_supply));
+
+      // supply current
+      auto P_elec = V_motor * I_motor;
+      problem.subject_to(P_elec <= I_supply_limit * v_supply);
 
       // |F|₂² ≤ Fₘₐₓ²
-      problem.subject_to(module_force.squared_norm() <= F_max * F_max);
+      // total force must not slip
+      problem.subject_to(module_force.squared_norm() <=
+                         wheel_max_friction_force * wheel_max_friction_force);
     }
 
     // Apply dynamics constraints
